@@ -1,30 +1,41 @@
 import i18n from "i18next";
-import { initReactI18next } from "react-i18next";
 import resources from "./i18n/translation";
 
 const getSavedLang = (): "zh" | "en" | undefined => {
   const savedLang = localStorage.getItem("lang");
-  if ("zh" === savedLang || "en" === savedLang) {
-    return savedLang;
-  }
+  if (savedLang === "zh" || savedLang === "en") return savedLang;
   return undefined;
 };
 
 const DEFAULT_LANG =
   getSavedLang() ??
-  (window.location.pathname.slice(1, 3) === "en" ? "en" : "zh");
+  (typeof window !== "undefined" && window.location.pathname.slice(1, 3) === "en"
+    ? "en"
+    : "zh");
 
-i18n.use(initReactI18next).init({
+i18n.init({
   resources,
-  supportedLngs: ["en", "zh"] as ["en", "zh"],
+  supportedLngs: ["en", "zh"],
   lowerCaseLng: true,
   lng: DEFAULT_LANG,
   nsSeparator: false,
   keySeparator: false,
   debug: false,
-  interpolation: {
-    escapeValue: false,
-  },
+  interpolation: { escapeValue: false },
 });
 
 export default i18n;
+
+export function t(key: string, options?: Record<string, unknown>): string {
+  return i18n.t(key, options) as string;
+}
+
+export function getLanguage(): "zh" | "en" {
+  return i18n.language?.startsWith("en") ? "en" : "zh";
+}
+
+export async function changeLanguage(lang: "zh" | "en") {
+  localStorage.setItem("lang", lang);
+  await i18n.changeLanguage(lang);
+  document.documentElement.lang = lang === "en" ? "en" : "zh-Hant";
+}
