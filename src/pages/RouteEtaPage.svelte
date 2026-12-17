@@ -8,6 +8,7 @@
   import { fetchRouteStopEtas } from "../lib/fetchEtas";
   import { formatEtaDisplay } from "../lib/etaFormat";
   import { navigate, langPath } from "../lib/router";
+  import { PLAN_RETURN_KEY } from "../lib/planQuery";
   import { findReverseRouteId, nearestStopSeq } from "../lib/reverseRoute";
   import { getJoyYouFare, toProperCase, getPlatformSymbol } from "../lib/utils";
   import { getDialogStops } from "../lib/stopRoutes";
@@ -23,6 +24,17 @@
   let etas = $state<Eta[]>([]);
   let timetableOpen = $state(false);
   let stopDialogOpen = $state(false);
+  let planReturn = $state<string | null>(
+    typeof history !== "undefined" && history.state && typeof history.state === "object"
+      ? ((history.state as Record<string, unknown>)[PLAN_RETURN_KEY] as string) || null
+      : null
+  );
+
+  function backToPlan() {
+    if (!planReturn) return;
+    buzz();
+    navigate(planReturn);
+  }
 
   $effect(() => {
     if (params.panel != null && params.panel !== "") {
@@ -138,6 +150,11 @@
   <div class="paper"><p class="empty">{$t("找不到路線") || "找不到路線"}</p></div>
 {:else}
   <div class="paper route-eta">
+    {#if planReturn}
+      <button type="button" class="back-plan" onclick={backToPlan}>
+        ← {$language === "en" ? "Back to route planning results" : "返回規劃結果"}
+      </button>
+    {/if}
     <div class="route-header">
       <button type="button" class="side reverse" disabled={!reverseId} onclick={goReverse} aria-label={$t("對頭線")}>
         ⇄
@@ -219,6 +236,7 @@
 
 <style>
   .route-eta { overflow: hidden; }
+  .back-plan { align-self: flex-start; margin: 6px 8px 0; border: none; background: var(--color-bg); color: var(--color-primary); font: inherit; font-weight: 700; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
   .route-header { display: flex; align-items: stretch; gap: 4px; padding: 8px; background: var(--color-bg); }
   .side { display: flex; flex-direction: column; align-items: center; justify-content: center;
     border: none; background: transparent; color: inherit; cursor: pointer; min-width: 56px; font: inherit; gap: 2px; }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { language, t } from "../../stores/language";
   import { db } from "../../stores/db";
+  import { tick } from "svelte";
   import {
     loadAddressFromGeodata,
     matchStops,
@@ -22,9 +23,74 @@
   let options = $state<Address[]>([]);
   let abort: AbortController | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let inputEl: HTMLInputElement;
+  let menuEl = $state<HTMLUListElement | null>(null);
+  let menuStyle = $state("");
+
+  /** Move the suggestion list to <body> and position it with position:fixed so
+   * it is not clipped by the page's overflow:hidden containers, and keep it
+   * inside the area above the bottom tab bar (shrinking / opening upward). */
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    menuEl = node as HTMLUListElement;
+    place();
+    return {
+      destroy() {
+        node.remove();
+        if (menuEl === node) menuEl = null;
+      },
+    };
+  }
+
+  function place() {
+    if (!menuEl || !inputEl) return;
+    const r = inputEl.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const viewTop = vv ? vv.offsetTop : 0;
+    const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    const footer = document.querySelector("nav.footer-nav");
+    const footerTop = footer ? footer.getBoundingClientRect().top : viewBottom;
+    const header = document.querySelector("header.header-bar");
+    const headerBottom = header ? header.getBoundingClientRect().bottom : viewTop;
+    const gap = 4;
+    const bottomLimit = Math.min(footerTop, viewBottom) - gap;
+    const topLimit = Math.max(headerBottom, viewTop) + gap;
+    const below = bottomLimit - r.bottom;
+    const above = r.top - topLimit;
+    const desired = Math.min(menuEl.scrollHeight || 220, 320);
+    let css = `left:${Math.round(r.left)}px;width:${Math.round(r.width)}px;`;
+    if (below >= Math.min(desired, 180) || below >= above) {
+      const h = Math.max(Math.min(desired, below), 44);
+      css += `top:${Math.round(r.bottom)}px;max-height:${Math.round(h)}px;`;
+    } else {
+      const h = Math.max(Math.min(desired, above), 44);
+      css += `bottom:${Math.round(window.innerHeight - r.top)}px;max-height:${Math.round(h)}px;`;
+    }
+    menuStyle = css;
+  }
 
   $effect(() => {
-    query = value?.label || "";
+    // Re-place when options change or the viewport (keyboard) resizes.
+    void options.length;
+    void open;
+    if (!open) return;
+    tick().then(place);
+    const onMove = () => place();
+    window.addEventListener("resize", onMove);
+    window.addEventListener("scroll", onMove, true);
+    window.visualViewport?.addEventListener("resize", onMove);
+    window.visualViewport?.addEventListener("scroll", onMove);
+    return () => {
+      window.removeEventListener("resize", onMove);
+      window.removeEventListener("scroll", onMove, true);
+      window.visualViewport?.removeEventListener("resize", onMove);
+      window.visualViewport?.removeEventListener("scroll", onMove);
+    };
+  });
+
+  $effect(() => {
+    // Only mirror a selected value into the input. Do not clear while the user is typing.
+    if (value?.label != null) query = value.label;
   });
 
   function schedule(q: string) {
@@ -55,12 +121,16 @@
   function pick(a: Address) {
     query = a.label;
     open = false;
-    onChange(a);
+    onChange({
+      label: a.label,
+      location: { lat: a.location.lat, lng: a.location.lng },
+    });
   }
 
   function clear() {
     query = "";
     options = [];
+    open = false;
     onChange(null);
   }
 </script>
@@ -68,6 +138,7 @@
 <div class="addr">
   <input
     type="text"
+    bind:this={inputEl}
     {placeholder}
     aria-label={placeholder}
     bind:value={query}
@@ -84,7 +155,7 @@
     <button type="button" class="clear" aria-label="clear" onclick={clear}>×</button>
   {/if}
   {#if open && options.length}
-    <ul class="menu" role="listbox">
+    <ul class="menu" role="listbox" use:portal style={menuStyle}>
       {#each options as opt}
         <li>
           <button type="button" onclick={() => pick(opt)}>{opt.label}</button>
@@ -106,8 +177,10 @@
     color: var(--color-text-secondary); cursor: pointer; font-size: 1.2rem;
   }
   .menu {
-    position: absolute; z-index: 20; left: 0; right: 0; margin: 0; padding: 0;
-    list-style: none; background: var(--color-bg-paper); max-height: 220px; overflow: auto;
+    position: fixed; z-index: 1200; margin: 0; padding: 0;
+    list-style: none; background: var(--color-bg-paper); max-height: 320px; overflow: auto;
+    -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+    border-radius: 0 0 6px 6px;
     box-shadow: 0 4px 12px rgba(0,0,0,0.18);
   }
   .menu button {

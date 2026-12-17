@@ -1,19 +1,38 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { get } from "svelte/store";
   import { db } from "../stores/db";
-  import { language, t } from "../stores/language";
+  import { langPath } from "../lib/router";
+  import { t } from "../stores/language";
   import { effectiveLocation, energyMode, buzz } from "../stores/app";
   import AddressInput from "../components/route-search/AddressInput.svelte";
   import SearchMap from "../components/route-search/SearchMap.svelte";
   import SearchResultList from "../components/route-search/SearchResultList.svelte";
   import type { Address } from "../lib/geocode";
   import type { SearchRoute } from "../components/route-search/SearchMap.svelte";
+  import {
+    buildSearchWorkerPayload,
+    mergeRouteResults,
+    resolvePlanStart,
+  } from "../lib/routePlan";
+  import { decodePlanQuery, encodePlanQuery } from "../lib/planQuery";
+  import { estimatePlan, type PlanEstimate } from "../lib/journeyEstimate";
+  import { language } from "../stores/language";
 
-  let start = $state<Address | null>(null);
-  let end = $state<Address | null>(null);
+  // Restore a previous 規劃 search from the URL query (e.g. returning from 詳情).
+  const restored =
+    typeof window !== "undefined"
+      ? decodePlanQuery(window.location.search)
+      : { start: null, end: null, idx: 0 };
+
+  let start = $state<Address | null>(restored.start);
+  let end = $state<Address | null>(restored.end);
   let status = $state<"ready" | "rendering" | "waiting">("ready");
   let result = $state<SearchRoute[][]>([]);
-  let resultIdx = $state(0);
+  let resultIdx = $state(restored.idx);
+  let pendingIdx = restored.idx;
+  let minutesByKey = $state<Record<string, PlanEstimate | null>>({});
+  let mapStart = $state(get(effectiveLocation));
   let worker: Worker | null = null;
 
   function terminate() {
@@ -23,15 +42,38 @@
 
   onDestroy(terminate);
 
+  // Re-run only when start/end or the DB change — not on every GPS tick.
+  // start/end come from $state proxies; plain-copy lat/lng before postMessage.
   $effect(() => {
-    if (!end) {
+    const routeList = $db.routeList;
+    const stopList = $db.stopList;
+    const startAddr = start;
+    const endAddr = end;
+
+    if (!endAddr?.location) {
       terminate();
       status = "ready";
       result = [];
+      mapStart = startAddr?.location
+        ? { lat: startAddr.location.lat, lng: startAddr.location.lng }
+        : get(effectiveLocation);
       return;
     }
-    const startLoc = start?.location || $effectiveLocation;
-    if (!startLoc) return;
+
+    if (!routeList || !Object.keys(routeList).length) {
+      status = "waiting";
+      return;
+    }
+
+    const startLoc = resolvePlanStart(startAddr, get(effectiveLocation));
+    const payload = buildSearchWorkerPayload({
+      routeList,
+      stopList: stopList || {},
+      start: startLoc,
+      end: endAddr.location,
+      maxDepth: 2,
+    });
+    mapStart = startLoc;
     status = "waiting";
     result = [];
     resultIdx = 0;
@@ -45,17 +87,86 @@
       }
       if (e.data?.type === "result" || Array.isArray(e.data?.value)) {
         const routes = (e.data.value || []) as SearchRoute[][];
-        result = [...result, ...routes].sort((a, b) => a.length - b.length);
+        result = mergeRouteResults(result, routes);
       }
     };
-    worker.postMessage({
-      routeList: $db.routeList,
-      stopList: $db.stopList,
-      start: startLoc,
-      end: end.location,
-      maxDepth: 2,
-    });
+    worker.onerror = () => {
+      terminate();
+      status = "ready";
+    };
+    try {
+      worker.postMessage(payload);
+    } catch (err) {
+      console.error("search-worker postMessage failed", err);
+      terminate();
+      status = "ready";
+    }
     return () => terminate();
+  });
+
+  function planKey(routes: SearchRoute[]) {
+    return routes.map((r) => `${r.routeId}/${r.on}-${r.off}`).join("|");
+  }
+
+  // Estimates depend on the start/end used (walking), so key by them too.
+  function estimateKey(routes: SearchRoute[]) {
+    const f = (l: { lat: number; lng: number } | null | undefined) =>
+      l ? [l.lat.toFixed(5), l.lng.toFixed(5)].join(",") : "-";
+    return planKey(routes) + "@" + f(mapStart) + ">" + f(end?.location);
+  }
+
+  // Estimate journey time for each result once results arrive.
+  $effect(() => {
+    const list = result;
+    const routeList = $db.routeList;
+    const stopList = $db.stopList;
+    if (!list.length || !routeList || !stopList) return;
+    let cancelled = false;
+    (async () => {
+      for (const routes of list) {
+        const key = estimateKey(routes);
+        if (key in minutesByKey) continue;
+        // Same start the search used (chosen address, else GPS/default
+        // location at search time) and the chosen destination.
+        const m = await estimatePlan(
+          routes.map((r) => ({ routeId: r.routeId, on: r.on, off: r.off })),
+          routeList,
+          stopList,
+          $db.holidays || [],
+          {
+            start: mapStart,
+            end: end?.location ?? null,
+            serviceDayMap: $db.serviceDayMap,
+          }
+        );
+        if (cancelled) return;
+        minutesByKey = { ...minutesByKey, [key]: m };
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  // Apply the restored expanded index once results are present.
+  $effect(() => {
+    if (pendingIdx > 0 && result.length > pendingIdx) {
+      resultIdx = pendingIdx;
+      pendingIdx = 0;
+    }
+  });
+
+  let planUrl = $derived(
+    langPath($language, "search") + encodePlanQuery(start, end, resultIdx)
+  );
+
+  // Keep the address bar in sync so reloads / shared links keep the search.
+  $effect(() => {
+    const url = planUrl;
+    if (!end) return;
+    if (window.location.pathname + window.location.search !== url) {
+      history.replaceState(history.state, "", url);
+    }
   });
 
   function swap() {
@@ -69,8 +180,8 @@
 <div class="paper search-page">
   {#if !$energyMode}
     <SearchMap
-      start={start?.location || $effectiveLocation}
-      end={end?.location || null}
+      start={mapStart}
+      end={end?.location ? { lat: end.location.lat, lng: end.location.lng } : null}
       routes={result[resultIdx] || []}
     />
   {/if}
@@ -110,6 +221,9 @@
           {routes}
           idx={i}
           expanded={i === resultIdx}
+          minutes={minutesByKey[estimateKey(routes)]?.total ?? null}
+          breakdown={minutesByKey[estimateKey(routes)] ?? null}
+          {planUrl}
           onSelect={(n) => {
             buzz();
             resultIdx = n;

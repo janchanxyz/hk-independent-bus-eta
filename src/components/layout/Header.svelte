@@ -4,14 +4,12 @@
     searchRoute,
     setSearchRoute,
     requestGeolocation,
-    geoPermission,
     buzz,
     isSearching,
   } from "../../stores/app";
   import { toggleColorMode, colorMode, resolvedTheme } from "../../stores/theme";
   import { navigate, langPath } from "../../lib/router";
   import { db } from "../../stores/db";
-  import InstallDialog from "../settings/InstallDialog.svelte";
 
   function goHome() {
     buzz();
@@ -40,8 +38,6 @@
     await setLanguage(next);
     navigate("/" + next + rest, true);
   }
-
-  let installOpen = $state(false);
 
   function themeIcon() {
     if ($colorMode === "light") return "☀️";
@@ -76,12 +72,9 @@
       {$language === "zh" ? "En" : "繁"}
     </button>
     <button type="button" class="icon-btn" aria-label="color theme button" onclick={() => toggleColorMode()}>{themeIcon()}</button>
-    <button type="button" class="icon-btn" aria-label="install" onclick={() => (installOpen = true)}>⬇️</button>
     <a class="icon-btn" href={langPath($language, "settings")} aria-label="settings button" onclick={(e) => { e.preventDefault(); buzz(); navigate(langPath($language, "settings")); }}>⚙️</a>
   </div>
 </header>
-
-<InstallDialog open={installOpen} onClose={() => (installOpen = false)} />
 
 <style>
   .header-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; background: var(--color-bg); min-height: 56px; }

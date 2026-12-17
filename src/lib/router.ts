@@ -63,9 +63,10 @@ export function matchRoute(
   return null;
 }
 
-export function navigate(to: string, replace = false) {
-  if (replace) history.replaceState(null, "", to);
-  else history.pushState(null, "", to);
+export function navigate(to: string, replace = false, state?: unknown) {
+  // Replacing keeps the current history state (e.g. planReturn) unless overridden.
+  if (replace) history.replaceState(state === undefined ? history.state : state, "", to);
+  else history.pushState(state === undefined ? null : state, "", to);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 

@@ -3,12 +3,10 @@
   import { geoPermission, requestGeolocation, analytics } from "../stores/app";
   import { autoRenew, renewDb, db, AppTitle } from "../stores/db";
   import { navigate, langPath } from "../lib/router";
-  import InstallDialog from "../components/settings/InstallDialog.svelte";
   import PersonalizeDialog from "../components/settings/PersonalizeDialog.svelte";
   import CollectionOrderList from "../components/settings/CollectionOrderList.svelte";
   import Donations from "../lib/Donations";
 
-  let installOpen = $state(false);
   let personalizeOpen = $state(false);
   let manageOpen = $state(false);
   let snack = $state("");
@@ -34,11 +32,6 @@
 
 <div class="paper settings">
   <h1 class="visually-hidden">{$t("設定")}</h1>
-
-  <button type="button" class="item" onclick={() => (installOpen = true)}>
-    <span class="avatar">⬇️</span>
-    <span class="text"><strong>{$t("安裝")}</strong><small>安裝巴士預報 App 到裝置</small></span>
-  </button>
 
   <div class="item static">
     <span class="avatar">🔧</span>
@@ -86,11 +79,6 @@
     <span class="avatar">🔗</span>
     <span class="text"><strong>{$t("複製應用程式鏈結")}</strong></span>
   </button>
-
-  <a class="item" href="https://apps.apple.com/us/app/hk-bus-eta-watchos/id6475241017" target="_blank" rel="noreferrer">
-    <span class="avatar">⌚</span>
-    <span class="text"><strong>{$t("智能手錶應用程式")}</strong></span>
-  </a>
 
   <a class="item" href="https://t.me/+T245uB32DeNlNjJl" target="_blank" rel="noreferrer">
     <span class="avatar">✈️</span>
@@ -140,7 +128,6 @@
 </div>
 
 {#if snack}<div class="snack">{snack}</div>{/if}
-<InstallDialog open={installOpen} onClose={() => (installOpen = false)} />
 <PersonalizeDialog open={personalizeOpen} onClose={() => (personalizeOpen = false)} />
 
 <style>
